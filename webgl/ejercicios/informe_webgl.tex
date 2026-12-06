@@ -1,0 +1,219 @@
+\documentclass[12pt,a4paper]{article}
+
+% -------------------------------------------------
+% PAQUETES
+% -------------------------------------------------
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{longtable}
+
+\geometry{margin=2.5cm}
+\setlength{\headheight}{15pt}
+\onehalfspacing
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Tópicos Avanzados de Computación Gráfica}
+\rhead{Informe de laboratorio}
+\cfoot{\thepage}
+
+\setlist[enumerate]{leftmargin=*,itemsep=0.35em}
+\setlist[itemize]{leftmargin=*,itemsep=0.25em}
+
+\renewcommand{\arraystretch}{1.25}
+
+% -------------------------------------------------
+% DATOS DEL INFORME
+% -------------------------------------------------
+\title{
+\begin{center}
+	{\huge \textbf{Universidad Nacional de San Antonio Abad del Cusco}}
+	\includegraphics[width=0.4\textwidth]{unsaac-logo}
+\end{center}
+
+    \textbf{WebGL}
+}
+\author{
+    Dennys Ordoñez Palomino\\
+    Curso: Tópicos Avanzados de Computación Gráfica
+}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\vspace{1cm}
+
+\newpage
+\tableofcontents
+\newpage
+\section{Repositorio del código}
+% =================================================
+
+\begin{center}
+\url{https://github.com/dx31/grafica}
+\end{center}
+
+% =================================================
+\section{Transformaciones 3D}
+% =================================================
+
+Se preparó una escena WebGL con un cubo coloreado por
+caras y controles interactivos (deslizadores) para:
+
+\begin{itemize}
+\item trasladar el objeto en \(X\), \(Y\) y \(Z\);
+\item rotarlo en los tres ejes;
+\item escalarlo de forma uniforme;
+\item estirarlo por eje (escala no uniforme), que es
+justamente el segundo punto del enunciado.
+\end{itemize}
+
+La idea es componer la matriz modelo en el orden
+traslación, luego rotación y luego escala. El
+estiramiento no reescribe los vértices: basta con
+aplicar factores distintos en cada componente de la
+escala. Así se demuestra cada transformación por
+separado, algo que el ejemplo estático del curso no
+permitía.
+
+Archivo de referencia en el repo:
+\texttt{webgl/ejercicios/transformaciones-3d.html}.
+
+% =================================================
+\section{Mapeo de ambiente (environment map)}
+% =================================================
+
+No se reescribió el pipeline de reflexión: el
+enunciado pide \textbf{cambiar las texturas}. Se
+sustituyó el cubemap del museo por un conjunto de
+caras nuevas (cielo / horizonte / suelo generados de
+forma procedural). Se dejó un control para volver al
+cubemap original y comparar el reflejo.
+
+Con eso el cubo sigue muestreando el entorno, pero el
+aspecto reflejado es otro, que es lo que se pedía
+mostrar.
+
+% =================================================
+\section{Mapeo rugoso (bump / displacement)}
+% =================================================
+
+Se mantuvo el shader y la escena de tres esferas.
+El cambio de texturas consiste en intercambiar Tierra
+y Luna (color + bump + displacement), dejando el sol
+con su textura original. El mapa especular acompaña a
+la Tierra. Así el relieve sigue siendo coherente con
+el color de cada cuerpo y se evita el efecto de
+texturas cruzadas (por ejemplo, sol con mapa terrestre).
+
+% =================================================
+\section{Filtros y mipmap}
+% =================================================
+
+Cuando la textura se ve pequeña en pantalla
+(minificación: el objeto está lejos o ocupa pocos
+píxeles), la mejor configuración es:
+
+\begin{itemize}
+\item filtro de minificación trilineal con mipmaps
+(\texttt{LINEAR\_MIPMAP\_LINEAR});
+\item filtro de magnificación lineal
+(\texttt{LINEAR});
+\item generación de la pirámide mipmap antes de
+dibujar.
+\end{itemize}
+
+Sin mipmaps, el muestreo puntual o lineal sobre la
+textura completa produce aliasing y moiré a
+distancia. Los mipmaps ofrecen versiones reducidas de
+la imagen; el filtrado trilineal interpola entre
+texels y entre niveles, y es el más estable y suave
+en baja resolución.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{5.5cm}p{7.5cm}}
+\toprule
+\textbf{Filtro de minificación} &
+\textbf{Calidad a baja resolución} \\
+\midrule
+Sin mipmap (\texttt{NEAREST} / \texttt{LINEAR})
+& Mala o media: pixelado, blur y moiré \\
+Mipmap nearest / linear parcial
+& Aceptable o buena \\
+Trilineal (\texttt{LINEAR\_MIPMAP\_LINEAR})
+& \textbf{Mejor} \\
+\bottomrule
+\end{tabular}
+\caption{Comparación cualitativa de filtros de
+minificación.}
+\label{tab:filtros}
+\end{table}
+
+Los demos de comparación están en
+\texttt{webgl/texture\_examples/filtering/}.
+
+% =================================================
+\section{Colores del tablero de ajedrez}
+% =================================================
+
+
+Los colores de casillas, borde y paredes se arman al
+construir la malla, no en el HTML del canvas. Se
+modificó esa construcción para usar una paleta nueva:
+
+\begin{itemize}
+\item borde y paredes en verde;
+\item casas oscuras en azul petróleo;
+\item casas claras en crema frío.
+\end{itemize}
+
+Al abrir el tablero se ve el patrón clásico, pero con
+esa paleta distinta.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{3.5cm}p{5cm}p{5cm}}
+\toprule
+\textbf{Elemento} & \textbf{Antes} & \textbf{Después} \\
+\midrule
+Borde / paredes
+& Madera marrón
+& Verde \\
+Casa oscura
+& Marrón oscuro
+& Azul petróleo \\
+Casa clara
+& Crema cálido
+& Crema frío \\
+\bottomrule
+\end{tabular}
+\caption{Cambio de colores del tablero.}
+\label{tab:tablero}
+\end{table}
+
+\end{document}

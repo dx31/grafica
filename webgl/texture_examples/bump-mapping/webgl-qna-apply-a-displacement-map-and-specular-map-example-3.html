@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<style>
+body { margin: 0; background: #111; color: #ddd; font-family: sans-serif; }
+canvas { display: block; width: 100vw; height: 100vh; }
+#note {
+  position: fixed; left: 12px; top: 12px; z-index: 2;
+  background: rgba(0,0,0,0.55); padding: 8px 12px; border-radius: 6px;
+  font-size: 13px; max-width: 340px;
+}
+</style>
+</head>
+<body>
+<div id="note">Bump mapping — texturas cambiadas: Tierra y Luna intercambiadas (pares color+bump coherentes). Sol sin cambio.</div>
+<script src="resource/twgl-full.min.js"></script>
+<canvas></canvas>
+</body>
+<script>
+"use strict";
+const loc_aPosition = 3;
+const loc_aNormal = 5;
+const loc_aTexture = 7;
+const VSHADER_SOURCE =
+`#version 300 es
+layout(location=${loc_aPosition}) in vec4 aPosition;
+layout(location=${loc_aNormal}) in vec3 aNormal;
+layout(location=${loc_aTexture}) in vec2 aTexCoord;
+
+uniform mat4 uMvpMatrix;
+uniform mat4 uModelMatrix;
+uniform mat4 uNormalMatrix;
+uniform sampler2D displacementMap;
+
+out vec2 vTexCoord;
+out vec3 vNormal;
+out vec3 vPosition;
+
+void main()
+{
+  float disp = texture(displacementMap, aTexCoord).r;
+  vec4 displace = aPosition;
+  float displaceFactor = 0.05;
+  float displaceBias = 0.0;
+  displace.xyz += (displaceFactor * disp - displaceBias) * aNormal;
+  gl_Position = uMvpMatrix * displace;
+  vPosition = vec3(uModelMatrix * aPosition);
+  vNormal = normalize(mat3(uNormalMatrix) * aNormal);
+  vTexCoord = aTexCoord;
+}`;
+
+const FSHADER_SOURCE =
+`#version 300 es
+precision highp float;
+
+uniform vec3 uLightColor;
+uniform vec3 uLightPosition;
+uniform vec3 uAmbientLight;
+uniform sampler2D surfaceColor;
+uniform sampler2D bumpMap;
+uniform sampler2D specularMap;
+uniform float maxDot;
+
+in vec3 vNormal;
+in vec3 vPosition;
+in vec2 vTexCoord;
+out vec4 fColor;
+
+vec2 dHdxy_fwd(sampler2D bumpMap, vec2 UV, float bumpScale)
+{
+  vec2 dSTdx = dFdx(UV);
+  vec2 dSTdy = dFdy(UV);
+  float Hll = bumpScale * texture(bumpMap, UV).x;
+  float dBx = bumpScale * texture(bumpMap, UV + dSTdx).x - Hll;
+  float dBy = bumpScale * texture(bumpMap, UV + dSTdy).x - Hll;
+  return vec2(dBx, dBy);
+}
+
+vec3 pertubNormalArb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy)
+{
+  vec3 vSigmaX = vec3(dFdx(surf_pos.x), dFdx(surf_pos.y), dFdx(surf_pos.z));
+  vec3 vSigmaY = vec3(dFdy(surf_pos.x), dFdy(surf_pos.y), dFdy(surf_pos.z));
+  vec3 vN = surf_norm;
+  vec3 R1 = cross(vSigmaY, vN);
+  vec3 R2 = cross(vN, vSigmaX);
+  float fDet = dot(vSigmaX, R1);
+  fDet *= (float(gl_FrontFacing) * 2.0 - 1.0);
+  vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+  return normalize(abs(fDet) * surf_norm - vGrad);
+}
+
+void main()
+{
+  float bumpness = 0.7;
+  fColor = texture(surfaceColor, vTexCoord);
+  vec2 dHdxy = dHdxy_fwd(bumpMap, vTexCoord, bumpness);
+  vec3 normal = normalize(vNormal);
+  vec3 lightDirection = normalize(uLightPosition - vPosition);
+  float nDotL = max(dot(lightDirection, normal), maxDot);
+  vec3 diffuse = uLightColor * fColor.rgb * nDotL;
+  vec3 ambient = uAmbientLight * fColor.rgb;
+  float specularFactor = texture(specularMap, vTexCoord).r;
+  vec3 bumpNormal = pertubNormalArb(vPosition, normal, dHdxy);
+  vec3 diffuseBump = min(diffuse + dot(bumpNormal, lightDirection), 1.1);
+  vec3 v = normalize(-vPosition);
+  vec3 r = reflect(-lightDirection, bumpNormal);
+  vec3 specular = vec3(1.0) * specularFactor * pow(max(dot(r, v), 0.0), 12.0);
+  fColor = vec4((diffuse * diffuseBump + specular) + ambient, fColor.a);
+}`;
+
+function main() {
+  const m4 = twgl.m4;
+  const gl = document.querySelector('canvas').getContext('webgl2');
+  if (!gl) { return alert('need webgl2'); }
+
+  const prgInfo = twgl.createProgramInfo(gl, [VSHADER_SOURCE, FSHADER_SOURCE]);
+  const verts = twgl.primitives.createSphereVertices(1, 48, 48);
+  const bufferInfo = twgl.createBufferInfoFromArrays(gl, {
+    aPosition: verts.position,
+    aNormal: verts.normal,
+    aTexCoord: verts.texcoord,
+    indices: verts.indices,
+  });
+
+  // Cambio pedido: intercambiar Tierra <-> Luna (color + bump).
+  // Sol se mantiene. Specular acompaña a la Tierra.
+  twgl.createTextures(gl, {
+    zero: { src: new Uint8Array([0, 0, 0, 0]) },
+    earthSpecular: { src: 'resource/JlIJu5V.jpg', mag: gl.LINEAR, min: gl.LINEAR_MIPMAP_LINEAR },
+    // Centro (antes Tierra): ahora Luna
+    earthColor: { src: 'resource/oLiU4fm.jpg', mag: gl.LINEAR, min: gl.LINEAR_MIPMAP_LINEAR },
+    earthBump: { src: 'resource/bDnjW8C.jpg', mag: gl.LINEAR, min: gl.LINEAR_MIPMAP_LINEAR },
+    // Sol sin cambio
+    sunColor: { src: 'resource/gl8zBLI.jpg', mag: gl.LINEAR, min: gl.LINEAR_MIPMAP_LINEAR },
+    // Derecha (antes Luna): ahora Tierra
+    moonColor: { src: 'resource/eCpD7bM.jpg', mag: gl.LINEAR, min: gl.LINEAR_MIPMAP_LINEAR },
+    moonBump: { src: 'resource/LzFNOP8.jpg', mag: gl.LINEAR, min: gl.LINEAR_MIPMAP_LINEAR },
+  }, function(err, textures) {
+    if (err) {
+      console.error(err);
+      document.getElementById('note').textContent = 'Error cargando texturas: ' + err;
+      return;
+    }
+
+    function render(time) {
+      twgl.setBuffersAndAttributes(gl, prgInfo, bufferInfo);
+      twgl.resizeCanvasToDisplaySize(gl.canvas);
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.CULL_FACE);
+      gl.clearColor(1, 1, 1, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+      gl.useProgram(prgInfo.program);
+
+      const aspect = gl.canvas.clientWidth / gl.canvas.clientHeight;
+      const fov = 60 * Math.PI / 180 / Math.max(aspect, 0.0001);
+      const viewProjection = m4.perspective(fov, aspect, 0.1, 20.0);
+      m4.translate(viewProjection, [0, 0, -6], viewProjection);
+
+      // Centro: Luna | Izquierda: Sol | Derecha: Tierra
+      draw([0, 0, 0], {
+        displacementMap: textures.earthBump,
+        bumpMap: textures.earthBump,
+        surfaceColor: textures.earthColor,
+        specularMap: textures.zero,
+        maxDot: 0,
+        uAmbientLight: [0.08, 0.08, 0.1],
+      });
+      draw([-2.2, 0, 0], {
+        displacementMap: textures.zero,
+        bumpMap: textures.zero,
+        surfaceColor: textures.sunColor,
+        specularMap: textures.zero,
+        maxDot: 1,
+        uAmbientLight: [0.15, 0.1, 0.05],
+      });
+      draw([2.2, 0, 0], {
+        displacementMap: textures.moonBump,
+        bumpMap: textures.moonBump,
+        surfaceColor: textures.moonColor,
+        specularMap: textures.earthSpecular,
+        maxDot: 0,
+        uAmbientLight: [0.05, 0.05, 0.08],
+      });
+
+      function draw(translation, uniforms) {
+        const model = m4.translation(translation);
+        m4.rotateY(model, time / 1000, model);
+        twgl.setUniforms(prgInfo, {
+          uMvpMatrix: m4.multiply(viewProjection, model),
+          uModelMatrix: model,
+          uNormalMatrix: m4.transpose(m4.inverse(model)),
+          uLightColor: [1, 1, 1],
+          uLightPosition: [2, 2, 10],
+        });
+        twgl.setUniforms(prgInfo, uniforms);
+        twgl.drawBufferInfo(gl, bufferInfo);
+      }
+      requestAnimationFrame(render);
+    }
+    requestAnimationFrame(render);
+  });
+}
+main();
+</script>
